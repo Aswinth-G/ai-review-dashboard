@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Review Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    /* 🎨 Custom Styles */
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f9fafb;
+      color: #1f2937;
+      padding: 20px;
+    }
+
+    h1, h2, h3 {
+      font-weight: 700;
+      color: #111827;
+    }
+
+    .card {
+      background: white;
+      border-radius: 1rem;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.05);
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    #status-message {
+      transition: opacity 0.4s ease;
+    }
+
+    textarea {
+      resize: none;
+      outline: none;
+    }
+
+    .chart-container {
+      height: 300px;
+    }
+  </style>
+</head>
+<body>
+  <!-- ✅ Header -->
+  <header class="text-center mb-8">
+    <h1 class="text-3xl font-bold mb-2">AI Review Insight Dashboard</h1>
+    <p class="text-gray-600">Analyze product reviews using Sentiment AI</p>
+  </header>
+
+  <!-- ✅ Status Message -->
+  <div id="status-message" class="hidden px-4 py-3 rounded-lg mb-4 text-sm font-semibold text-center"></div>
+
+  <!-- ✅ Manual Review Form -->
+  <section class="card">
+    <h2 class="text-xl mb-4">Add a Review for Analysis</h2>
+    <form id="manual-analysis-form" class="flex flex-col gap-3">
+      <label for="product_id_manual" class="font-semibold">Select Product</label>
+      <select id="product_id_manual" name="product_id_manual" class="border rounded-lg p-2"></select>
+
+      <label for="review_text_manual" class="font-semibold">Your Review</label>
+      <textarea id="review_text_manual" name="review_text_manual" rows="3" class="border rounded-lg p-2" placeholder="Type your product review here..."></textarea>
+
+      <button id="analyze-button" type="submit" class="bg-blue-600 text-white rounded-lg py-2 hover:bg-blue-700 transition">
+        Analyze Review
+      </button>
+    </form>
+  </section>
+
+  <!-- ✅ Dashboard Overview -->
+  <section id="dashboard" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+    <div class="card col-span-1 chart-container">
+      <h3 class="text-lg mb-2">Sentiment Distribution</h3>
+      <canvas id="sentimentChart"></canvas>
+    </div>
+
+    <div class="card col-span-1 chart-container">
+      <h3 class="text-lg mb-2">Top Improvement Areas</h3>
+      <canvas id="phraseChart"></canvas>
+    </div>
+
+    <div class="card col-span-1 chart-container">
+      <h3 class="text-lg mb-2">Cumulative Sentiment Trend (Positives - Negatives)</h3>
+      <canvas id="trendChart"></canvas>
+    </div>
+  </section>
+
+  <!-- ✅ Review History -->
+  <section class="card">
+    <h2 class="text-xl mb-4">Recent Reviews</h2>
+    <div id="review-history" class="grid gap-4"></div>
+  </section>
+
+  <!-- ✅ JS Entry Point -->
+  <script>
+    // Inline all the JavaScript to avoid module loading issues
+    const PRODUCT_DATA = [
+      { id: 1000, name: '1000_watch rolex' },
+      { id: 1001, name: '1001_headphones sony' },
+      { id: 1002, name: '1002_laptop dell' },
+      { id: 1003, name: '1003_phone samsung' },
+      { id: 1004, name: '1004_tablet ipad' },
+      { id: 1005, name: '1005_speaker jbl' },
+      { id: 1006, name: '1006_camera canon' },
+      { id: 1007, name: '1007_keyboard logitech' },
+      { id: 1008, name: '1008_mouse razer' },
+      { id: 1009, name: '1009_monitor lg' },
+      { id: 1010, name: '1010_earbuds airpods' },
+      { id: 1011, name: '1011_smartwatch apple' },
+      { id: 1012, name: '1012_charger anker' },
+      { id: 1013, name: '1013_cable usb' },
+      { id: 1014, name: '1014_powerbank xiaomi' },
+      { id: 1015, name: '1015_webcam logitech' },
+      { id: 1016, name: '1016_microphone blue' },
+      { id: 1017, name: '1017_stand laptop' },
+      { id: 1018, name: '1018_dock usb' },
+      { id: 1019, name: '1019_router netgear' },
+      { id: 1020, name: '1020_hub usb' },
+      { id: 1021, name: '1021_light led' },
+      { id: 1022, name: '1022_fan cooling' },
+      { id: 1023, name: '1023_mat mouse' },
+      { id: 1024, name: '1024_holder phone' },
+      { id: 1025, name: '1025_case laptop' },
+      { id: 1026, name: '1026_sleeve tablet' },
+      { id: 1027, name: '1027_bag laptop' },
+      { id: 1028, name: '1028_stylus apple' },
+      { id: 1029, name: '1029_pen digital' },
+      { id: 1030, name: '1030_stand tablet' }
+    ];
+
+    // Simple implementation without modules
+    class ReviewAPIService {
+      async getReviews(productId) {
+        const url = productId ? `/api/reviews?product_id=${productId}` : '/api/reviews';
+        try {
+          const response = await fetch(url);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return await response.json();
+        } catch (err) {
+          console.error("❌ Fetch error:", err);
+          return [];
+        }
+      }
+
+      async addReview(reviewData) {
+        try {
+          const response = await fetch('/api/reviews', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(reviewData),
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return await response.json();
+        } catch (err) {
+          console.error("❌ Add review error:", err);
+          throw err;
+        }
+      }
+
+      async analyzeReview(reviewText) {
+        try {
+          const response = await fetch('/api/analyze', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ review_text: reviewText }),
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return await response.json();
+        } catch (err) {
+          console.error("❌ Analyze API error:", err);
+          return {
+            sentiment_label: 'NEUTRAL',
+            sentiment_score: 0.5,
+            key_phrases: ['API Error/Fallback'],
+            summary: 'Neutral mock due to failure'
+          };
+        }
+      }
+    }
+
+    class ReviewDataProcessor {
+      getProductSummary(reviews) {
+        const summary = {
+          total: reviews.length,
+          positive: 0,
+          negative: 0,
+          neutral: 0,
+          keyPhraseCounts: {},
+          trendData: []
+        };
+
+        // Process each review
+        reviews.forEach(review => {
+          const sentiment = review.analysis?.sentiment_label || review.sentiment || 'NEUTRAL';
+
+          if (sentiment === 'POSITIVE') summary.positive++;
+          else if (sentiment === 'NEGATIVE') summary.negative++;
+          else summary.neutral++;
+
+          // Extract key phrases from review text and analysis
+          const keyPhrases = this.extractKeyPhrases(review);
+          keyPhrases.forEach(phrase => {
+            const key = phrase.toLowerCase().trim();
+            if (key.length > 2) { // Filter out very short phrases
+              summary.keyPhraseCounts[key] = (summary.keyPhraseCounts[key] || 0) + 1;
+            }
+          });
+        });
+
+        // Calculate percentages
+        summary.positivePercent = summary.total > 0 ? (summary.positive / summary.total) * 100 : 0;
+        summary.negativePercent = summary.total > 0 ? (summary.negative / summary.total) * 100 : 0;
+        summary.neutralPercent = summary.total > 0 ? (summary.neutral / summary.total) * 100 : 0;
+
+        // Get top key phrases
+        summary.topKeyPhrases = Object.entries(summary.keyPhraseCounts)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5);
+
+        // Generate trend data
+        let score = 0;
+        const sorted = [...reviews].sort((a, b) => {
+          const timeA = a.timestamp || a.createdAt || 0;
+          const timeB = b.timestamp || b.createdAt || 0;
+          return timeA - timeB;
+        });
+
+        sorted.forEach(review => {
+          const sentiment = review.analysis?.sentiment_label || review.sentiment || 'NEUTRAL';
+          if (sentiment === 'POSITIVE') score++;
+          else if (sentiment === 'NEGATIVE') score--;
+          
+          const timestamp = review.timestamp || review.createdAt || Date.now();
+          summary.trendData.push({
+            x: new Date(timestamp).toLocaleTimeString(),
+            y: score
+          });
+        });
+
+        return summary;
+      }
+
+      extractKeyPhrases(review) {
+        const phrases = [];
+        const text = review.review_text || review.reviewText || '';
+        
+        // Extract from analysis if available
+        if (review.analysis?.key_phrases) {
+          phrases.push(...review.analysis.key_phrases);
+        }
+        
+        // Extract common negative phrases from review text
+        const negativePhrases = [
+          'poor quality', 'terrible', 'useless', 'stopped working', 'battery life',
+          'microphone', 'calls', 'charging', 'broken', 'defective', 'disappointed',
+          'waste of money', 'not worth', 'bad experience', 'worst', 'awful'
+        ];
+        
+        negativePhrases.forEach(phrase => {
+          if (text.toLowerCase().includes(phrase.toLowerCase())) {
+            phrases.push(phrase);
+          }
+        });
+        
+        // Extract from confidence scores if available
+        if (review.analysis?.confidence_scores) {
+          const scores = review.analysis.confidence_scores;
+          if (scores.negative > 0.7) {
+            phrases.push('negative sentiment');
+          }
+          if (scores.positive > 0.7) {
+            phrases.push('positive sentiment');
+          }
+        }
+        
+        return phrases;
+      }
+    }
+
+    class UIDashboardRenderer {
+      constructor() {
+        this.statusEl = document.getElementById('status-message');
+        this.selectManual = document.getElementById('product_id_manual');
+        this.sentimentCtx = document.getElementById('sentimentChart')?.getContext('2d');
+        this.phraseCtx = document.getElementById('phraseChart')?.getContext('2d');
+        this.trendCtx = document.getElementById('trendChart')?.getContext('2d');
+        this.sentimentChart = null;
+        this.phraseChart = null;
+        this.trendChart = null;
+      }
+
+      showStatus(msg, error = false) {
+        this.statusEl.textContent = msg;
+        this.statusEl.classList.toggle('bg-red-100', error);
+        this.statusEl.classList.toggle('bg-green-100', !error);
+        this.statusEl.classList.remove('hidden');
+        setTimeout(() => this.statusEl.classList.add('hidden'), 4000);
+      }
+
+      populateProductIds(products) {
+        console.log('populateProductIds called with:', products);
+        console.log('selectManual element:', this.selectManual);
+        
+        if (!this.selectManual) {
+          console.error('selectManual element not found!');
+          return;
+        }
+        
+        this.selectManual.innerHTML = '';
+        products.forEach(p => {
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = `${p.id} - ${p.name}`;
+          this.selectManual.appendChild(opt);
+          console.log('Added option:', opt.textContent);
+        });
+        
+        console.log('Dropdown populated with', this.selectManual.children.length, 'options');
+      }
+
+      renderProductSummary(productId, summary, productData) {
+        console.log("Render product summary", productId, summary);
+        
+        // Update dashboard title to show current product
+        const product = productData.find(p => p.id === productId);
+        const productName = product ? product.name : `Product ${productId}`;
+        
+        // Update chart titles to show current product
+        const sentimentTitle = document.querySelector('#sentimentChart').closest('.card').querySelector('h3');
+        const phraseTitle = document.querySelector('#phraseChart').closest('.card').querySelector('h3');
+        const trendTitle = document.querySelector('#trendChart').closest('.card').querySelector('h3');
+        
+        if (sentimentTitle) sentimentTitle.textContent = `Sentiment Distribution - ${productName}`;
+        if (phraseTitle) phraseTitle.textContent = `Top Improvement Areas - ${productName}`;
+        if (trendTitle) trendTitle.textContent = `Cumulative Sentiment Trend - ${productName}`;
+        
+        this.renderSentimentChart(summary);
+        this.renderKeyPhrasesChart(summary);
+        this.renderTrendChart(summary);
+      }
+
+      renderReviews(reviews) {
+        console.log("Render reviews", reviews);
+        const reviewHistory = document.getElementById('review-history');
+        reviewHistory.innerHTML = '';
+        
+        if (reviews.length === 0) {
+          reviewHistory.innerHTML = '<p class="text-gray-500 text-center py-4">No reviews yet for this product. Add a review to see analysis results!</p>';
+          return;
+        }
+        
+        reviews.slice(0, 5).forEach(review => {
+          const reviewCard = document.createElement('div');
+          reviewCard.className = 'border rounded-lg p-4 bg-gray-50 mb-4';
+          
+          const sentiment = review.analysis?.sentiment_label || 'NEUTRAL';
+          const sentimentColor = sentiment === 'POSITIVE' ? 'text-green-600' : 
+                               sentiment === 'NEGATIVE' ? 'text-red-600' : 'text-yellow-600';
+          
+          const confidenceScores = review.analysis?.confidence_scores || {};
+          const sentimentScore = review.analysis?.sentiment_score || 0.5;
+          
+          reviewCard.innerHTML = `
+            <div class="flex justify-between items-start mb-3">
+              <span class="font-semibold text-lg">Product ${review.product_id}</span>
+              <span class="text-sm text-gray-500">${new Date(review.timestamp).toLocaleString()}</span>
+            </div>
+            
+            <div class="mb-3">
+              <p class="text-gray-700 text-sm mb-2"><strong>Review:</strong></p>
+              <p class="text-gray-800 bg-white p-3 rounded border">"${review.review_text}"</p>
+            </div>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-3">
+              <div>
+                <p class="text-sm font-medium mb-1">AWS Sentiment Analysis:</p>
+                <div class="flex items-center gap-2">
+                  <span class="text-sm ${sentimentColor} font-semibold">${sentiment}</span>
+                  <span class="text-sm text-gray-500">(${(sentimentScore * 100).toFixed(1)}% confidence)</span>
+                </div>
+              </div>
+              
+              <div>
+                <p class="text-sm font-medium mb-1">Confidence Breakdown:</p>
+                <div class="text-xs space-y-1">
+                  <div class="flex justify-between">
+                    <span>Positive:</span>
+                    <span class="text-green-600">${((confidenceScores.positive || 0) * 100).toFixed(1)}%</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span>Negative:</span>
+                    <span class="text-red-600">${((confidenceScores.negative || 0) * 100).toFixed(1)}%</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span>Neutral:</span>
+                    <span class="text-yellow-600">${((confidenceScores.neutral || 0) * 100).toFixed(1)}%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div class="bg-blue-50 p-3 rounded border-l-4 border-blue-400">
+              <p class="text-sm font-medium text-blue-800 mb-1">AWS Analysis Summary:</p>
+              <p class="text-sm text-blue-700">${review.analysis?.summary || 'Analysis completed successfully'}</p>
+            </div>
+          `;
+          
+          reviewHistory.appendChild(reviewCard);
+        });
+      }
+
+      renderSentimentChart(summary) {
+        if (this.sentimentChart) {
+          this.sentimentChart.destroy();
+        }
+
+        // Ensure we have data to display
+        const positive = summary.positive || 0;
+        const negative = summary.negative || 0;
+        const neutral = summary.neutral || 0;
+        const total = positive + negative + neutral;
+
+        const data = {
+          labels: ['Positive', 'Negative', 'Neutral'],
+          datasets: [{
+            data: total > 0 ? [positive, negative, neutral] : [1, 1, 1],
+            backgroundColor: ['#10B981', '#EF4444', '#F59E0B'],
+            borderWidth: 0,
+            cutout: '60%'
+          }]
+        };
+
+        this.sentimentChart = new Chart(this.sentimentCtx, {
+          type: 'doughnut',
+          data: data,
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                position: 'bottom',
+                labels: {
+                  padding: 20,
+                  usePointStyle: true
+                }
+              },
+              tooltip: {
+                callbacks: {
+                  label: function(context) {
+                    const label = context.label || '';
+                    const value = context.parsed;
+                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                    const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                    return `${label}: ${percentage}%`;
+                  }
+                }
+              }
+            }
+          }
+        });
+      }
+
+      renderKeyPhrasesChart(summary) {
+        if (this.phraseChart) {
+          this.phraseChart.destroy();
+        }
+
+        const phrases = summary.topKeyPhrases || [];
+        const labels = phrases.length > 0 ? phrases.map(p => p[0]) : ['No data yet'];
+        const data = phrases.length > 0 ? phrases.map(p => p[1]) : [1];
+
+        this.phraseChart = new Chart(this.phraseCtx, {
+          type: 'bar',
+          data: {
+            labels: labels,
+            datasets: [{
+              label: 'Number of Mentions',
+              data: data,
+              backgroundColor: '#3B82F6',
+              borderColor: '#2563EB',
+              borderWidth: 1
+            }]
+          },
+          options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                display: false
+              }
+            },
+            scales: {
+              x: {
+                beginAtZero: true,
+                title: {
+                  display: true,
+                  text: 'Number of Mentions'
+                }
+              },
+              y: {
+                title: {
+                  display: true,
+                  text: 'Key Phrases'
+                }
+              }
+            }
+          }
+        });
+      }
+
+      renderTrendChart(summary) {
+        if (this.trendChart) {
+          this.trendChart.destroy();
+        }
+
+        const trendData = summary.trendData || [];
+        const labels = trendData.length > 0 ? trendData.map(d => d.x) : ['No data yet'];
+        const data = trendData.length > 0 ? trendData.map(d => d.y) : [0];
+
+        this.trendChart = new Chart(this.trendCtx, {
+          type: 'line',
+          data: {
+            labels: labels,
+            datasets: [{
+              label: 'Cumulative Sentiment Score',
+              data: data,
+              borderColor: '#3B82F6',
+              backgroundColor: 'rgba(59, 130, 246, 0.1)',
+              fill: true,
+              tension: 0.4,
+              pointBackgroundColor: '#3B82F6',
+              pointBorderColor: '#FFFFFF',
+              pointBorderWidth: 2,
+              pointRadius: 4
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: {
+                display: false
+              }
+            },
+            scales: {
+              x: {
+                title: {
+                  display: true,
+                  text: 'Time'
+                }
+              },
+              y: {
+                title: {
+                  display: true,
+                  text: 'Score (Positive - Negative)'
+                },
+                min: -1,
+                max: 1
+              }
+            }
+          }
+        });
+      }
+    }
+
+    class ReviewController {
+      constructor(productData) {
+        this.productData = productData;
+        this.apiService = new ReviewAPIService();
+        this.dataProcessor = new ReviewDataProcessor();
+        this.renderer = new UIDashboardRenderer();
+        this.userId = crypto.randomUUID();
+        this.manualForm = document.getElementById('manual-analysis-form');
+        this.analyzeButton = document.getElementById('analyze-button');
+        this.initialProductId = 1001;
+      }
+
+      async loadAndDisplayReviews(productId) {
+        this.renderer.showStatus(`Fetching Product ${productId} data...`);
+        const reviews = await this.apiService.getReviews(productId);
+        const summary = this.dataProcessor.getProductSummary(reviews);
+        this.renderer.renderProductSummary(productId, summary, this.productData);
+        this.renderer.renderReviews(reviews);
+        console.log(`Loaded ${reviews.length} reviews for product ${productId}`);
+      }
+
+      async handleManualAnalysis(event) {
+        event.preventDefault();
+        const productId = this.manualForm.product_id_manual.value;
+        const reviewText = this.manualForm.review_text_manual.value.trim();
+
+        this.renderer.showStatus("Analyzing review...");
+        this.analyzeButton.disabled = true;
+
+        const analysis = await this.apiService.analyzeReview(reviewText);
+        const review = {
+          product_id: parseInt(productId),
+          review_text: reviewText,
+          user_id: this.userId,
+          timestamp: Date.now(),
+          analysis
+        };
+        await this.apiService.addReview(review);
+        await this.loadAndDisplayReviews(productId);
+        this.analyzeButton.disabled = false;
+        this.manualForm.review_text_manual.value = '';
+      }
+
+      init() {
+        console.log('ReviewController init called');
+        console.log('productData:', this.productData);
+        console.log('renderer:', this.renderer);
+        this.renderer.populateProductIds(this.productData);
+        this.manualForm.addEventListener('submit', e => this.handleManualAnalysis(e));
+        
+        // Add product change listener
+        this.manualForm.product_id_manual.addEventListener('change', (e) => {
+          const selectedProductId = parseInt(e.target.value);
+          console.log('Product changed to:', selectedProductId);
+          this.renderer.showStatus(`Switching to Product ${selectedProductId}...`);
+          this.loadAndDisplayReviews(selectedProductId);
+        });
+        
+        this.loadAndDisplayReviews(this.initialProductId);
+      }
+    }
+
+    // Initialize when DOM is loaded
+    window.addEventListener('DOMContentLoaded', () => {
+      console.log('DOM loaded, initializing controller...');
+      console.log('PRODUCT_DATA:', PRODUCT_DATA);
+      const controller = new ReviewController(PRODUCT_DATA);
+      controller.init();
+      console.log('Controller initialized');
+    });
+  </script>
+</body>
+</html>
